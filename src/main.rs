@@ -11,10 +11,10 @@ use crate::explorer::Explorer;
 fn main() {
     application().with_assets(assets::AllAssets).run(|cx| {
         init(cx);
-        open_window(WindowOptions::default(), cx, |_, cx| {
+        open_window(WindowOptions::default(), cx, |window, cx| {
             def_theme(cx);
 
-            cx.new(Explorer::new)
+            cx.new(|cx| Explorer::new(window, cx))
         })
         .detach_and_log_err(cx);
     });

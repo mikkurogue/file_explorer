@@ -1,14 +1,18 @@
 use std::path::PathBuf;
 
-use gpui_kit::component::ActiveTheme;
-use gpui_kit::component::breadcrumb::{Breadcrumb, BreadcrumbItem};
+use gpui_kit::component::input::Input;
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::table::{Table, TableBody, TableCell, TableHead, TableHeader, TableRow};
+use gpui_kit::component::{ActiveTheme, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use gpui_kit::{
     assets::IconName,
     base::{h_flex, v_flex},
+};
+use gpui_kit::{
+    base::input::InputState,
+    component::breadcrumb::{Breadcrumb, BreadcrumbItem},
 };
 
 use crate::sidebar::SidebarDirectoryView;
@@ -17,19 +21,35 @@ use crate::state::AppState;
 pub struct Explorer {
     state: Entity<AppState>,
     sidebar: Entity<SidebarDirectoryView>,
+    search: Entity<InputState>,
 }
 
 impl Explorer {
-    pub fn new(cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let state = cx.new(|_| AppState::new());
+
         cx.observe(&state, |_, _, cx| cx.notify()).detach();
+
         let sidebar = cx.new(|cx| SidebarDirectoryView::new(state.clone(), cx));
-        Self { state, sidebar }
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Find a file..."));
+
+        Self {
+            state,
+            sidebar,
+            search,
+        }
+    }
+
+    fn render_search_bar(&self) -> impl IntoElement {
+        div()
+            .w_64()
+            .child(Input::new(&self.search).prefix(IconName::Search).small())
     }
 
     fn render_top_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let app = self.state.clone();
         let cwd = self.state.read(cx).cwd.clone();
+
         let crumbs = cwd
             .ancestors()
             .collect::<Vec<_>>()
@@ -50,16 +70,19 @@ impl Explorer {
         h_flex()
             .h_10()
             .px_3()
+            .justify_between()
             .items_center()
             .border_b_1()
             .border_color(cx.theme().border)
             .child(Breadcrumb::new().children(crumbs))
+            .child(self.render_search_bar())
     }
 
     fn render_file_table(&self, cx: &App) -> impl IntoElement {
         let state = self.state.read(cx);
         let hover_bg = cx.theme().table_hover;
         let selected_bg = cx.theme().table_active;
+        let query = self.search.read(cx).value().to_lowercase();
 
         Table::new()
             .child(
@@ -71,62 +94,73 @@ impl Explorer {
                 ),
             )
             .child(
-                TableBody::new().children(state.entries.iter().enumerate().map(|(ix, e)| {
-                    let icon = if e.is_dir {
-                        IconName::Folder
-                    } else {
-                        IconName::File
-                    };
-                    let path = state.cwd.join(&e.name);
-                    let is_selected = state.selected.as_deref() == Some(path.as_path());
-                    let target = OpenTarget {
-                        app: self.state.clone(),
-                        path,
-                        is_dir: e.is_dir,
-                    };
-
-                    TableRow::new()
-                        .hover(|style| style.bg(hover_bg))
-                        .when(is_selected, |row| row.bg(selected_bg))
-                        .child(
-                            TableCell::new().child(
-                                row_cell(("name", ix), target.clone())
-                                    .gap_2()
-                                    .child(icon)
-                                    .child(e.name.clone()),
-                            ),
-                        )
-                        .child(TableCell::new().child(
-                            row_cell(("type", ix), target.clone()).child(if e.is_dir {
-                                "Folder"
+                TableBody::new().children(
+                    state
+                        .entries
+                        .iter()
+                        .filter(|p| -> bool {
+                            if self.search.read(cx).value().is_empty() {
+                                true
                             } else {
-                                "File"
-                            }),
-                        ))
-                        .child(
-                            TableCell::new().text_right().child(
-                                row_cell(("size", ix), target)
-                                    .justify_end()
-                                    .child(if e.is_dir {
-                                        String::new()
+                                p.name.to_lowercase().contains(&query)
+                            }
+                        })
+                        .enumerate()
+                        .map(|(ix, e)| {
+                            let icon = if e.is_dir {
+                                IconName::Folder
+                            } else {
+                                IconName::File
+                            };
+                            let path = state.cwd.join(&e.name);
+                            let is_selected = state.selected.as_deref() == Some(path.as_path());
+                            let target = OpenTarget {
+                                app: self.state.clone(),
+                                path,
+                                is_dir: e.is_dir,
+                            };
+
+                            TableRow::new()
+                                .hover(|style| style.bg(hover_bg))
+                                .when(is_selected, |row| row.bg(selected_bg))
+                                .child(
+                                    TableCell::new().child(
+                                        row_cell(("name", ix), target.clone())
+                                            .gap_2()
+                                            .child(icon)
+                                            .child(e.name.clone()),
+                                    ),
+                                )
+                                .child(TableCell::new().child(
+                                    row_cell(("type", ix), target.clone()).child(if e.is_dir {
+                                        "Folder"
                                     } else {
-                                        if e.size < 1024 {
-                                            format!("{} B", e.size)
-                                        } else if e.size > 1024 && e.size < 1024 * 1024 {
-                                            format!("{} Kib", e.size / 1024)
-                                        } else if e.size > 1024 && e.size < 1024 * 1024 * 1024 {
-                                            format!("{} Mib", e.size / 1024 / 1024)
-                                        } else if e.size > 1024
-                                            && e.size < 1024 * 1024 * 1024 * 1024
-                                        {
-                                            format!("{} Gib", e.size / 1024 / 1024 / 1024)
-                                        } else {
-                                            format!("-")
-                                        }
+                                        "File"
                                     }),
-                            ),
-                        )
-                })),
+                                ))
+                                .child(TableCell::new().text_right().child(
+                                    row_cell(("size", ix), target).justify_end().child(
+                                        if e.is_dir {
+                                            String::new()
+                                        } else {
+                                            if e.size < 1024 {
+                                                format!("{} B", e.size)
+                                            } else if e.size > 1024 && e.size < 1024 * 1024 {
+                                                format!("{} Kib", e.size / 1024)
+                                            } else if e.size > 1024 && e.size < 1024 * 1024 * 1024 {
+                                                format!("{} Mib", e.size / 1024 / 1024)
+                                            } else if e.size > 1024
+                                                && e.size < 1024 * 1024 * 1024 * 1024
+                                            {
+                                                format!("{} Gib", e.size / 1024 / 1024 / 1024)
+                                            } else {
+                                                format!("-")
+                                            }
+                                        },
+                                    ),
+                                ))
+                        }),
+                ),
             )
     }
 }
