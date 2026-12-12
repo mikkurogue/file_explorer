@@ -143,19 +143,7 @@ impl Explorer {
                                         if e.is_dir {
                                             String::new()
                                         } else {
-                                            if e.size < 1024 {
-                                                format!("{} B", e.size)
-                                            } else if e.size > 1024 && e.size < 1024 * 1024 {
-                                                format!("{} Kib", e.size / 1024)
-                                            } else if e.size > 1024 && e.size < 1024 * 1024 * 1024 {
-                                                format!("{} Mib", e.size / 1024 / 1024)
-                                            } else if e.size > 1024
-                                                && e.size < 1024 * 1024 * 1024 * 1024
-                                            {
-                                                format!("{} Gib", e.size / 1024 / 1024 / 1024)
-                                            } else {
-                                                format!("-")
-                                            }
+                                            format_size(e.size)
                                         },
                                     ),
                                 ))
@@ -219,5 +207,25 @@ impl Render for Explorer {
                         .child(self.render_file_table(cx)),
                 ),
         )
+    }
+}
+
+/// Format a file size from bytes to terabytes
+fn format_size(size: u64) -> String {
+    const KB: u64 = 1024;
+    const MB: u64 = KB * 1024;
+    const GB: u64 = MB * 1024;
+    const TB: u64 = GB * 1024;
+
+    if size < KB {
+        format!("{size} B")
+    } else if size < MB {
+        format!("{} KiB", size / KB)
+    } else if size < GB {
+        format!("{} MiB", size / MB)
+    } else if size < TB {
+        format!("{} GiB", size / GB)
+    } else {
+        format!("{} TiB", size / TB)
     }
 }
